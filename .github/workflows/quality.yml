@@ -50,3 +50,27 @@ jobs:
           name: lighthouse-report
           path: lighthouse-report/
           if-no-files-found: warn
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false @playwright/test@1.51.1 eslint@9.22.0 globals@16.0.0 parse5@7.2.1 lighthouse@12.4.0 chrome-launcher@1.2.0
+      - name: ESLint inline JavaScript
+        run: node qa/lint.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Lighthouse baseline
+        run: |
+          python3 -m http.server 8000 --bind 127.0.0.1 > /tmp/umbralsc-audit.log 2>&1 &
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8000/index.html && break; sleep 1; done
+          curl -fsS -o /dev/null http://127.0.0.1:8000/index.html
+          node qa/lighthouse.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quality-audit
+          path: qa-reports/
+          if-no-files-found: warn
