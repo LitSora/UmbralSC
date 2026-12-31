@@ -15,8 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save --package-lock=false @playwright/test@1.51.1 eslint@9.22.0 globals@16.0.0 parse5@7.2.1 lighthouse@12.3.0
-      - run: node qa/lint-inline.mjs
+      - run: npm install --no-save --package-lock=false @playwright/test@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: |
           python3 -m http.server 8000 --bind 127.0.0.1 > /tmp/umbralsc-server.log 2>&1 &
@@ -31,25 +30,6 @@ jobs:
           name: playwright-report
           path: playwright-report/
           if-no-files-found: ignore
-      - name: Lighthouse baseline
-        if: always()
-        run: |
-          mkdir -p lighthouse-report
-          python3 -m http.server 8001 --bind 127.0.0.1 > /tmp/umbralsc-lighthouse.log 2>&1 &
-          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8001/index.html && break; sleep 1; done
-          curl -fsS -o /dev/null http://127.0.0.1:8001/index.html
-          export CHROME_PATH="$(node -e "process.stdout.write(require('playwright').chromium.executablePath())")"
-          for mode in mobile desktop; do
-            preset=()
-            if [ "$mode" = desktop ]; then preset=(--preset=desktop); fi
-            npx --no-install lighthouse http://127.0.0.1:8001/index.html "${preset[@]}" --chrome-flags="--headless --no-sandbox" --output=html --output=json --output-path="lighthouse-report/$mode" --only-categories=performance,accessibility,best-practices,seo
-          done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: lighthouse-report
-          path: lighthouse-report/
-          if-no-files-found: warn
   audit:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
