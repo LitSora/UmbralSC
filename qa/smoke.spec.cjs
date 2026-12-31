@@ -31,3 +31,37 @@ test('theme changes on click', async ({page})=>{
  await page.locator('#theme').click();
  await expect(root).not.toHaveAttribute('data-theme',before);
 });
+
+test('theme persists after reload', async ({page})=>{
+ await page.goto(url);
+ await page.locator('#theme').click();
+ const theme=await page.locator('html').getAttribute('data-theme');
+ await page.reload();
+ await expect(page.locator('html')).toHaveAttribute('data-theme',theme);
+});
+test('mobile menu opens and closes', async ({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await page.goto(url);
+ const menu=page.locator('#toggle-nav');
+ await expect(menu).toHaveAttribute('aria-expanded','false');
+ await menu.click();
+ await expect(menu).toHaveAttribute('aria-expanded','true');
+ await menu.click();
+ await expect(menu).toHaveAttribute('aria-expanded','false');
+});
+test('search positive and negative cases', async ({page})=>{
+ await page.goto(url+'#buscar');
+ const search=page.locator('#search');
+ await search.fill('nave');
+ await expect(page.locator('#search-results a').first()).toBeVisible();
+ await search.fill('zzzz-no-match-987654321');
+ await expect(page.locator('#search-results')).toContainText('No hay coincidencias');
+ await search.fill('a');
+ await expect(page.locator('#search-results')).toContainText('Introduce al menos dos caracteres');
+});
+test('primary navigation click changes route', async ({page})=>{
+ await page.goto(url);
+ await page.locator('a.side-primary[href="#esencial"]').click();
+ await expect(page).toHaveURL(/#esencial$/);
+ await expect(page.locator('#esencial')).toBeVisible();
+});
