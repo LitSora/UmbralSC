@@ -1,0 +1,20 @@
+name: Prepare session lifecycle
+on:
+  push:
+    branches: ['integration/8.4.3.3-sessions']
+permissions:
+  contents: write
+jobs:
+  assemble:
+    if: github.event.before == 'a76076af72efcd2939c4e196d8dbbea8c7b6a751'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          git apply --index qa/sessions.patch
+          echo '72524985829de3b4aabaf24b3c2c25d4c8fe067424a85a0586744f0c797762a6  index.html' | sha256sum --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Rotate verified in-memory sessions and coordinate sign-out' -- index.html
+          git push origin HEAD:refs/heads/integration/8.4.3.3-sessions
