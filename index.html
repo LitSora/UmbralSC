@@ -10449,9 +10449,10 @@ Bindeos: F1, F2, F, I, navegación y operaciones de carga/combate contextual <a 
 <p id="access-info"></p>
 <div class="ac-modes" id="ac-modes" role="group" aria-label="Opciones de acceso"><button type="button" data-access="login">Iniciar sesión</button><button type="button" data-access="signup">Crear cuenta</button></div>
 <form id="ac-form" method="post" class="ac-fields" hidden>
-<label for="ac-email">Correo electrónico</label><input id="ac-email" class="ac-field" type="email" autocomplete="username" maxlength="254" required>
-<label for="ac-password">Contraseña</label><input id="ac-password" class="ac-field" type="password" autocomplete="current-password" required>
-<button class="ac-submit" id="ac-submit" type="submit">Iniciar sesión</button></form>
+<div id="ac-email-row"><label for="ac-email">Correo electrónico</label><input id="ac-email" class="ac-field" type="email" autocomplete="username" maxlength="254" required></div>
+<div id="ac-pass-row"><label id="ac-pass-label" for="ac-password">Contraseña</label><input id="ac-password" class="ac-field" type="password" autocomplete="current-password" required></div>
+<div id="ac-repeat-row" hidden><label for="ac-repeat">Repite la contraseña</label><input id="ac-repeat" type="password" class="ac-field" autocomplete="new-password"></div>
+<button class="ac-submit" id="ac-submit" type="submit">Iniciar sesión</button><button type="button" class="ac-text" id="ac-forgot">¿Has olvidado tu contraseña?</button></form>
 <p id="ac-hint" role="status"></p><button id="ac-renew" type="button" class="secondary-btn" hidden>Renovar sesión</button><button id="ac-logout" type="button" class="secondary-btn" hidden>Cerrar sesión</button>
 <div class="ac-guest"><button type="button" id="access-guest">Continuar como invitado</button><p>Tus datos se quedan en este navegador. No se vinculan a tu cuenta.</p></div>
 </div></dialog>
@@ -10503,6 +10504,13 @@ function initAccount(origin,key){
  const isWeb=location.protocol==='https:'||['127.0.0.1','localhost'].includes(location.hostname);
  const callback=location.origin+location.pathname;
  let mode='login',session=null,active=null,expiry,renewTimer,renewal=null,channel=null;
+ const repeat=$('ac-repeat'),forgot=$('ac-forgot');
+ let recovery=null,recoveryTimer;
+ function discardRecovery(){
+  clearTimeout(recoveryTimer);
+  const old=recovery;recovery=null;repeat.value='';
+  if(old)request('logout?scope=local',{},undefined,old.token).catch(()=>{});
+ }
  const renewButton=$('ac-renew');
  const expired='Tu sesión ha caducado. Vuelve a iniciar sesión.';
  const lost='No se pudo renovar la sesión. Puedes seguir como invitado.';
@@ -10511,9 +10519,15 @@ function initAccount(origin,key){
  const rejected='No se pudo acceder. Comprueba el correo, la contraseña y la verificación de tu dirección.';
  function render(next,message=''){
   mode=next;
+  const reset=mode==='reset',change=mode==='change';
+  $('ac-email-row').hidden=change;email.required=!change;
+  $('ac-pass-row').hidden=reset;password.required=!reset;
+  $('ac-pass-label').textContent=change?'Nueva contraseña':'Contraseña';
+  $('ac-repeat-row').hidden=!change;repeat.required=change;repeat.value='';
+  forgot.hidden=change;forgot.textContent=reset?'Volver a iniciar sesión':'¿Has olvidado tu contraseña?';
   const signed=!!session,signup=mode==='signup';
   form.hidden=signed||!isWeb;
-  $('ac-modes').hidden=form.hidden;
+  $('ac-modes').hidden=form.hidden||change||reset;
   $('ac-logout').hidden=!signed;renewButton.hidden=!signed;
   $('access-guest').textContent=signed?'Volver a la guía':'Continuar como invitado';
   $('ac-label').textContent=signed?'UMBRAL · SESIÓN ACTIVA':'UMBRAL · INVITADO';
@@ -10521,22 +10535,25 @@ function initAccount(origin,key){
   trigger.setAttribute('aria-label',trigger.title=signed?'Mi cuenta':'Cuenta de Umbral · Invitado');
   $('access-info').textContent=signed?'Sesión en memoria. Al recargar vuelves a invitado. Cerrar sesión también desconecta las pestañas abiertas de esta guía.':!isWeb?'Abre la guía mediante HTTPS para acceder a tu cuenta. Puedes seguir como invitado.':signup?'Usa al menos 10 caracteres. Confirma tu correo para acceder. Unirte a Velasatar es opcional.':'La sesión se mantiene en esta página hasta que recargues, salgas o caduque.';
   for(const b of choices)b.setAttribute('aria-pressed',String(b.dataset.access===mode));
-  password.value='';password.autocomplete=signup?'new-password':'current-password';password.minLength=signup?10:1;
-  submit.textContent=signup?'Crear cuenta':'Iniciar sesión';
+  password.value='';password.autocomplete=signup||change?'new-password':'current-password';password.minLength=signup||change?10:1;
+  if(reset)$('access-info').textContent='Solicita un enlace y ábrelo en esta misma pestaña. Si se abre en otra, necesitarás volver a solicitarlo.';
+  if(change)$('access-info').textContent='Elige una contraseña distinta con al menos 10 caracteres. Después tendrás que iniciar sesión.';
+  submit.textContent=reset?'Enviar enlace':change?'Guardar contraseña':signup?'Crear cuenta':'Iniciar sesión';
   notice.textContent=message;
  }
  function busy(value){
-  for(const b of [...choices,submit,email,password,$('ac-logout')])b.disabled=value;
+  for(const b of [...choices,submit,email,password,repeat,forgot,$('ac-logout')])b.disabled=value;
   form.setAttribute('aria-busy',String(value));
  }
- async function request(path,body,signal,token){
+ async function request(path,body,signal,token,method){
   const headers={apikey:key,'Content-Type':'application/json'};
   if(token)headers.Authorization='Bearer '+token;
-  const response=await fetch(origin+'/auth/v1/'+path,{method:body?'POST':'GET',headers,body:body?JSON.stringify(body):undefined,signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
+  const response=await fetch(origin+'/auth/v1/'+path,{method:method||(body?'POST':'GET'),headers,body:body?JSON.stringify(body):undefined,signal,credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer'});
   if(!response.ok)throw Object.assign(new Error('Auth'),{status:response.status});
   return response.status===204?null:response.json();
  }
  function clearSession(message){
+  discardRecovery();
   clearTimeout(expiry);clearTimeout(renewTimer);renewal?.abort();renewal=null;renewButton.disabled=false;session=null;form.reset();render('login',message);
  }
  async function run(action){
@@ -10590,12 +10607,45 @@ function initAccount(origin,key){
  function encode(bytes){
   return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
  }
+ forgot.onclick=()=>render(mode==='reset'?'login':'reset');
+ async function startRecovery(data,signal){
+  if(!data?.access_token||!data.expires_in)throw Error('Invalid');
+  const user=await request('user',null,signal,data.access_token);
+  if(signal.aborted||!user?.email_confirmed_at||!user.id||user.id!==data.user?.id)throw Error('Invalid');
+  const ttl=Math.min(data.expires_in*1000,600000);
+  recovery={token:data.access_token,end:Date.now()+ttl};
+  recoveryTimer=setTimeout(()=>{active?.abort();discardRecovery();render('login','El plazo ha caducado. Solicita otro enlace.')},ttl);
+  render('change');
+ }
  form.onsubmit=event=>{
   event.preventDefault();
   if(active||session||!isWeb)return;
+  if(mode==='change'){
+   const ticket=recovery;
+   if(!ticket||Date.now()>=ticket.end){discardRecovery();render('login','Solicita un enlace nuevo.');return}
+   if(password.value!==repeat.value){notice.textContent='Las contraseñas no coinciden.';return}
+   const value=password.value;password.value=repeat.value='';
+   run(async signal=>{
+    try{
+     await request('user',{password:value},signal,ticket.token,'PUT');
+     if(signal.aborted||recovery!==ticket)return;
+     discardRecovery();channel?.postMessage('logout');
+     render('login','Contraseña actualizada. Inicia sesión de nuevo.');
+    }catch{if(!signal.aborted)notice.textContent='No se pudo guardar. Usa otra contraseña o solicita un enlace nuevo.'}
+   });
+   return;
+  }
   const credentials={email:email.value.trim(),password:password.value};password.value='';
   run(async signal=>{
-   if(mode==='signup'){
+   if(mode==='reset'){
+    const verifier=encode(crypto.getRandomValues(new Uint8Array(48)));
+    const challenge=encode(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
+    if(signal.aborted)return;
+    sessionStorage.setItem(pendingKey,JSON.stringify({verifier,created:Date.now(),purpose:'recovery'}));
+    try{await request('recover?redirect_to='+encodeURIComponent(callback),{email:credentials.email,code_challenge:challenge,code_challenge_method:'s256'},signal)}
+    catch(e){if(![400,404,422].includes(e.status))throw e}
+    if(!signal.aborted)render('login','Si hay una cuenta disponible, recibirás un enlace. Ábrelo en esta pestaña.');
+   }else if(mode==='signup'){
     const settings=await request('settings',null,signal);
     if(settings.mailer_autoconfirm!==false||settings.disable_signup!==false||!settings.external?.email){
      notice.textContent='El registro con verificación de correo no está disponible.';return;
@@ -10630,7 +10680,7 @@ function initAccount(origin,key){
  for(const b of choices)b.onclick=()=>render(b.dataset.access);
  $('access-guest').onclick=$('access-close').onclick=()=>panel.close();
  panel.addEventListener('keydown',e=>e.stopPropagation());
- panel.addEventListener('close',()=>{active?.abort();active=null;busy(false);form.reset();notice.textContent='';trigger.focus({preventScroll:true})});
+ panel.addEventListener('close',()=>{discardRecovery();active?.abort();active=null;busy(false);form.reset();notice.textContent='';trigger.focus({preventScroll:true})});
  render('login');
  const params=new URLSearchParams(location.search);
  if(isWeb&&(params.has('code')||params.has('error')||/^#(error|access_token)=/.test(location.hash))){
@@ -10640,7 +10690,11 @@ function initAccount(origin,key){
   try{pending=JSON.parse(sessionStorage.getItem(pendingKey));sessionStorage.removeItem(pendingKey)}catch{}
   const code=params.get('code');
   if(code&&pending?.verifier&&Date.now()-pending.created<3600000){
-   run(async signal=>accept(await request('token?grant_type=pkce',{auth_code:code,code_verifier:pending.verifier},signal),signal));
+   run(async signal=>{
+    const data=await request('token?grant_type=pkce',{auth_code:code,code_verifier:pending.verifier},signal);
+    if(pending.purpose==='recovery')await startRecovery(data,signal);
+    else await accept(data,signal);
+   });
   }else notice.textContent='Si ya confirmaste tu correo, inicia sesión. Si el enlace ha caducado, solicita otro registro.';
  }
 }
