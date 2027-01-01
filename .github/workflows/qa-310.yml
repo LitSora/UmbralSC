@@ -81,7 +81,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
-      - run: npm install --no-save --package-lock=false @playwright/test@1.51.1 eslint@9.22.0 globals@16.0.0 parse5@7.2.1 lighthouse@12.4.0 chrome-launcher@1.2.0
+      - run: npm install --no-save --package-lock=false @playwright/test@1.56.1 eslint@9.22.0 globals@16.0.0 parse5@7.2.1 lighthouse@12.8.2 chrome-launcher@1.2.0
       - name: ESLint inline JavaScript
         run: node qa/lint.mjs
       - run: npx playwright install --with-deps chromium
