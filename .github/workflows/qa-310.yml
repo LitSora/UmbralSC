@@ -1,7 +1,7 @@
-name: UmbralSC 3.10 isolated QA
+name: UmbralSC 8.4.1 offline QA
 on:
   push:
-    branches: ['release/8.4.0-3.10']
+    branches: ['integration/8.4.1-storage']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - name: Verify release HTML
         run: |
-          echo '4fcdc9f89d6cdd4eef995c4c3726f78b7125da03a4b55d09ca0a446a3d0fbe9b  index.html' | sha256sum --check
+          echo '3c6c54d9e2075bd82e67e697ef034649afa0b7df2b1d75d52a0e13aff531010d  index.html' | sha256sum --check
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -52,7 +52,7 @@ jobs:
           persist-credentials: false
       - name: Verify release HTML
         run: |
-          echo '4fcdc9f89d6cdd4eef995c4c3726f78b7125da03a4b55d09ca0a446a3d0fbe9b  index.html' | sha256sum --check
+          echo '3c6c54d9e2075bd82e67e697ef034649afa0b7df2b1d75d52a0e13aff531010d  index.html' | sha256sum --check
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
