@@ -8,6 +8,11 @@ for(const width of [1440,390]) test('visual 3.10 '+width,async({page})=>{
     await page.evaluate(()=>document.fonts.ready);
     await page.waitForTimeout(900);
     await page.screenshot({path:'visual/'+width+'-'+id+'.png',animations:'disabled'});
+    if(id==='portada'){
+      await page.locator('#help-offer').getByText('Ahora no',{exact:true}).click();
+      await expect(page.locator('#help-offer')).toBeHidden();
+      await page.screenshot({path:'visual/'+width+'-inicio.png',animations:'disabled'});
+    }
     expect.soft(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(1);
   }
   expect(errors).toEqual([]);
