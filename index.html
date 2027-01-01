@@ -10451,7 +10451,37 @@ const normalize=s=>String(s??'').replace(/[’‘]/g,"'").replace(/\barea\s+18\b
 const textOf=n=>n.textContent.replace(/\s*#\s*$/,'').replace(/\s+/g,' ').trim();
 const dateNow=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const uuid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
-const STORE='velasatar-workspace-v1';
+// Synchronous device adapter. Keep the v1 envelope private and offline.
+function createDeviceStore(open){
+ const key='velasatar-workspace-v1',legacy='umbral-stars-v2';
+ const preferences={theme:'velasatar-theme',sidebar:'umbral-sidebar-v1',help:'umbral-help-invitation-v1'};
+ let loaded=false,last=null;
+ function load(){
+   last=open().getItem(key);
+   loaded=true;
+   return last;
+ }
+ function save(value,backup){
+   if(!loaded)throw Error('No se pudo leer la copia local. Recarga antes de guardar.');
+   const db=open(),next=JSON.stringify(value);
+   if(db.getItem(key)!==last)throw Error('La copia local ha cambiado. Exporta tus cambios y recarga.');
+   if(backup!==undefined)db.setItem(key+'-previous',backup);
+   db.setItem(key,next);
+   last=next;
+ }
+ return Object.freeze({
+   load,save,
+   previous:()=>open().getItem(key+'-previous'),
+   oldPins:()=>open().getItem(legacy),
+   clearOldPins:()=>open().removeItem(legacy),
+   preference:name=>open().getItem(preferences[name]),
+   setPreference:(name,value)=>open().setItem(preferences[name],value)
+ });
+}
+const device=createDeviceStore(()=>window.localStorage);
+function collectiveBackup(snapshot){
+ return {format:'Velasatar/1',date:dateNow(),team:snapshot.team,inventory:snapshot.orgSnapshot};
+}
 const emptyState=()=>({version:1,pilot:{ready:false},favorites:[],lastId:'',checks:{},logs:[],org:[],plans:[],hangar:[],timer:{elapsed:0,started:0,planId:''},atlasPins:[],itemWatch:[],progress:{label:'',capital:0,reserve:0,ship:'',price:0,method:'manual',rate:0,prof:'',hours:2},reps:[],verifications:[],orgSnapshot:{source:'',date:'',rows:[]},expedition:cleanExp({}),team:teamClean(),wishes:[],mounts:[],fitDraft:[],bindDraft:[]});
 let state=emptyState(),storageOK=true,r4Ready=false;
 const articles=[...document.querySelectorAll('article.chapter')];
@@ -10831,7 +10861,7 @@ function cleanState(raw){
  if(Array.isArray(raw.bindDraft))s.bindDraft=raw.bindDraft.slice(0,300).filter(r=>r&&v7str(r.action)&&v7str(r.binding)).map(r=>Object.fromEntries(['profile','action','binding','notes'].map(k=>[k,v7str(r[k])])));
  return s;
 }
-const RECOVERY=STORE+'-previous';let previousRaw=null,quarantinedRaw=null;
+let previousRaw=null,quarantinedRaw=null;
 function checkedBackup(raw){
  if(!raw||Array.isArray(raw)||raw.version!==1||!['favorites','logs','org'].every(k=>Array.isArray(raw[k])))throw Error('No es una copia completa de Umbral (versión 1).');
  const clean=cleanState(raw);
@@ -10857,26 +10887,27 @@ function checkedBackup(raw){
  if(raw.orgSnapshot!==undefined&&(!raw.orgSnapshot||!Array.isArray(raw.orgSnapshot.rows)||raw.orgSnapshot.rows.length!==clean.orgSnapshot.rows.length))throw Error('Instantánea de organización inválida.');
  return clean;
 }
-try{previousRaw=localStorage.getItem(RECOVERY);const raw=localStorage.getItem(STORE);if(raw){try{state=checkedBackup(JSON.parse(raw))}catch{quarantinedRaw=raw;storageOK=false}}}catch{storageOK=false}
+try{previousRaw=device.previous()}catch{}
+try{const raw=device.load();if(raw!==null){try{state=checkedBackup(JSON.parse(raw))}catch{quarantinedRaw=raw;storageOK=false}}}catch{storageOK=false}
 function updateRecovery(){const b=$('export-previous'),n=$('recovery-status');if(!b||!n)return;b.disabled=!(previousRaw||quarantinedRaw);n.textContent=quarantinedRaw?'Hay datos locales que no se han podido validar. Se conservan sin sobrescribir; expórtalos antes de importar una copia válida.':previousRaw?'Disponible una copia previa a la última importación (en memoria o almacenamiento local).':'No hay una copia de recuperación anterior.'}
 
 function store(){
- if(quarantinedRaw){storageOK=false}else try{localStorage.setItem(STORE,JSON.stringify(state));storageOK=true}catch{storageOK=false}
- if($('store-status'))$('store-status').textContent=storageOK?'Favoritos, listas y registros se guardan en este navegador. Exporta una copia antes de cambiar de archivo o dispositivo.':'El navegador no permite guardar los datos de forma permanente. Conserva una copia JSON antes de cerrar esta guía.';
+ if(quarantinedRaw!==null){storageOK=false}else try{device.save(state);storageOK=true}catch{storageOK=false}
+ if($('store-status'))$('store-status').textContent=storageOK?'Favoritos, listas y registros se guardan en este navegador. Exporta una copia antes de cambiar de archivo o dispositivo.':'No se ha podido guardar. Exporta una copia JSON antes de recargar o cerrar la guía.';
  return storageOK;
 }
-const legacyStarsKey='umbral-stars-v2'
+
 let legacyMerged=false
-if(!quarantinedRaw){
+if(quarantinedRaw===null){
  try{
- const stars=JSON.parse(localStorage.getItem(legacyStarsKey)||'null')
+ const stars=JSON.parse(device.oldPins()||'null')
  if(Array.isArray(stars)&&stars.every(id=>typeof id==='string'&&id.length>0&&id.length<=100)){
  const merged=[...new Set([...state.atlasPins,...stars])]
  if(merged.length<=1000){state.atlasPins=merged;legacyMerged=true}
  }
  }catch{}
 }
-if(store()&&legacyMerged)try{localStorage.removeItem(legacyStarsKey)}catch{}
+if(store()&&legacyMerged)try{device.clearOldPins()}catch{}
 updateRecovery();
 function setStatus(id,msg,error=false){if(!storageOK&&!error&&msg&&/guardad|actualizad|registrad|planificad/i.test(msg)){msg+=' Solo en memoria. Exporta una copia antes de cerrar.';error=true}const n=$(id);n.textContent=msg;n.classList.toggle('error',error)}
 function download(name,data,type){const url=URL.createObjectURL(new Blob([data],{type}));const a=el('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
@@ -10891,8 +10922,8 @@ $('import-file').addEventListener('change',async e=>{
   if(f.size>128e6)throw Error('La copia supera 128 MB.');
   const raw=JSON.parse((await f.text()).replace(/^\uFEFF/,'')),incoming=checkedBackup(raw);
   if(!confirm('Importar '+incoming.favorites.length+' favoritos, '+incoming.atlasPins.length+' destinos, '+incoming.logs.length+' operaciones y '+incoming.org.length+' aportaciones, '+incoming.plans.length+' actividades y '+incoming.hangar.length+' naves, '+incoming.itemWatch.length+' objetos en seguimiento, '+incoming.reps.length+' registros de reputación y '+incoming.verifications.length+' comprobaciones. Se sustituirán todos los datos guardados, incluidos destinos y objetivo de compra. ¿Continuar?'))return;
-  previousRaw=quarantinedRaw||JSON.stringify(state);try{localStorage.setItem(RECOVERY,previousRaw)}catch{}
-  quarantinedRaw=null;state=incoming;vReset();bayDraft=null;bayDirty=false;bayTab="parts";store();updateRecovery();resetLog();resetOrg();resetPlan();resetHangar();resetRep();resetVerify();resetProgress();invalidateVel();renderAll();renderMapDetail();$('starResults').hidden=true;$('starResults').replaceChildren();alert('Copia importada.'+(storageOK?'':' Exporta antes de cerrar: el almacenamiento local está bloqueado.'));
+  const before=quarantinedRaw??JSON.stringify(state);device.save(incoming,before);previousRaw=before;storageOK=true;
+  quarantinedRaw=null;state=incoming;vReset();bayDraft=null;bayDirty=false;bayTab="parts";updateRecovery();resetLog();resetOrg();resetPlan();resetHangar();resetRep();resetVerify();resetProgress();invalidateVel();renderAll();renderMapDetail();$('starResults').hidden=true;$('starResults').replaceChildren();alert('Copia importada.'+(storageOK?'':' Exporta antes de cerrar: el almacenamiento local está bloqueado.'));
  }catch(err){alert('No se pudo importar: '+err.message)}finally{e.target.value=''}
 });
 /* R5: offline page router; every existing chapter and tool retains its original ID. */
@@ -10904,8 +10935,8 @@ const homeSections=['portada','bienvenida','home-tools','indice'].map($);
 const groupFor=id=>navGroups.find(g=>g.chapters.includes(id));
 const chapterShort=id=>groupFor(id)?.items.find(x=>x.id===id)?.short||labels[id]?.title||id;
 let currentArticle=null,currentRoute='portada',sectionLinks=[],lastExplicitHash=null,readingQueued=false,activeSectionId='';
-const SIDEBAR_PREF='umbral-sidebar-v1';let sidebarCollapsed=false;
-try{sidebarCollapsed=localStorage.getItem(SIDEBAR_PREF)==='collapsed'}catch{}
+let sidebarCollapsed=false;
+try{sidebarCollapsed=device.preference('sidebar')==='collapsed'}catch{}
 function syncNav(){
  const visible=mq.matches?nav.classList.contains('open'):!sidebarCollapsed;
  document.documentElement.dataset.sidebar=sidebarCollapsed?'collapsed':'expanded';
@@ -10918,7 +10949,7 @@ function closeNav(){nav.classList.remove('open');syncNav()}
 function openNav(){nav.classList.add('open');syncNav();requestAnimationFrame(()=>updateReading(true))}
 menu.addEventListener('click',()=>{
  if(mq.matches){nav.classList.contains('open')?closeNav():openNav();return}
- sidebarCollapsed=!sidebarCollapsed;try{localStorage.setItem(SIDEBAR_PREF,sidebarCollapsed?'collapsed':'expanded')}catch{}syncNav();requestAnimationFrame(()=>updateReading(!sidebarCollapsed));
+ sidebarCollapsed=!sidebarCollapsed;try{device.setPreference('sidebar',sidebarCollapsed?'collapsed':'expanded')}catch{}syncNav();requestAnimationFrame(()=>updateReading(!sidebarCollapsed));
 });
 mq.addEventListener?.('change',()=>{closeNav();queueReading()});syncNav();
 nav.addEventListener('click',e=>{if(e.target.closest('a')&&mq.matches)closeNav()});
@@ -10933,10 +10964,10 @@ document.addEventListener('keydown',e=>{if(helpIsOpen()||tourIsActive())return;i
 $('to-index').addEventListener('click',()=>gotoHash('portada'));
 $('home-search-form').addEventListener('submit',e=>{e.preventDefault();search.value=$('home-search-input').value;scope.value='all';resultLimit=30;gotoHash('buscar');displaySearch();search.focus()});
 function updateTint(){document.querySelector('meta[name=theme-color]').content=document.documentElement.dataset.theme==='dark'?'#111019':'#f4f1f7'}
-let theme;try{theme=localStorage.getItem('velasatar-theme')}catch{}
+let theme;try{theme=device.preference('theme')}catch{}
 document.documentElement.dataset.theme=theme==='dark'||theme==='light'?theme:'dark';
 document.documentElement.dataset.density='normal';
-updateTint();$('theme').addEventListener('click',()=>{const v=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=v;updateTint();try{localStorage.setItem('velasatar-theme',v)}catch{}});
+updateTint();$('theme').addEventListener('click',()=>{const v=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=v;updateTint();try{device.setPreference('theme',v)}catch{}});
 $('expand-nav').addEventListener('click',()=>{const groups=[...links.querySelectorAll('details')];const open=groups.some(d=>!d.open);groups.forEach(d=>d.open=open);$('expand-nav').textContent=open?'Plegar':'Expandir'});
 $('tool-switch').addEventListener('change',()=>gotoHash($('tool-switch').value||'centro-operativo'));
 $('chapter-jump').addEventListener('change',()=>{if(currentArticle)gotoHash($('chapter-jump').value||currentArticle.id)});
@@ -12299,11 +12330,11 @@ $('protect-action').addEventListener('change',renderProtect);$('protect-reset').
 renderIssues();renderProtect();
 
 /* Tutorial: coachmarks navigate the real interface without changing workspace data. */
-const helpData=JSON.parse($('help-data').textContent),tourSteps=JSON.parse($('tour-data').textContent),SHIP_VISUALS=JSON.parse($('ship-visual-data').textContent).map((v,i,all)=>Number.isInteger(v.shared)?{...v,data:all[v.shared].data}:v),HELP_KEY='umbral-help-invitation-v1';
+const helpData=JSON.parse($('help-data').textContent),tourSteps=JSON.parse($('tour-data').textContent),SHIP_VISUALS=JSON.parse($('ship-visual-data').textContent).map((v,i,all)=>Number.isInteger(v.shared)?{...v,data:all[v.shared].data}:v);
 const helpDlg=$('help-dialog'),helpOffer=$('help-offer'),helpOpen=$('help-open'),helpBackdrop=$('help-backdrop'),tourLayer=$('tour-layer');
 let helpSeen=false,helpReturn=null,tourActive=false,tourIndex=0,tourReturn='',tourReturnY=0,tourTarget=null,tourMoving=false,tourEpoch=0,previewAnchor=null,previewCloseTimer=null,previewOpenTimer=null,previewPinned=false;
-try{helpSeen=localStorage.getItem(HELP_KEY)==='seen'}catch{}
-function rememberHelp(){helpSeen=true;try{localStorage.setItem(HELP_KEY,'seen')}catch{}}
+try{helpSeen=device.preference('help')==='seen'}catch{}
+function rememberHelp(){helpSeen=true;try{device.setPreference('help','seen')}catch{}}
 function hideHelpOffer(){helpOffer.hidden=true}
 function offerHelpOnce(){if(helpSeen)return;rememberHelp();helpOffer.hidden=false}
 function helpIsOpen(){return helpDlg.getAttribute('open')!==null}
@@ -13340,7 +13371,7 @@ function vReset(){
  for(const k in vFields)V(k).reset()
  vf('query','');vf('filter','');vf('date',dateNow());vChoices('');vr('');vIndex=0
 }
-V('out').onclick=()=>download('Velasatar_'+dateNow()+'.json',JSON.stringify({format:'Velasatar/1',date:dateNow(),team:state.team,inventory:state.orgSnapshot}),'application/json')
+V('out').onclick=()=>download('Velasatar_'+dateNow()+'.json',JSON.stringify(collectiveBackup(state)),'application/json')
 V('file').onchange=async e=>{
  const seq=++vSeq,f=e.target.files[0],preview=V('preview')
  vPending=null;V('apply').disabled=true;preview.replaceChildren();if(!f)return
