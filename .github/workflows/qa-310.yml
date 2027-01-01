@@ -1,7 +1,7 @@
-name: UmbralSC 8.4.3.1 access QA
+name: UmbralSC 8.4.3.2 Auth QA
 on:
   push:
-    branches: ['design/8.4.3.1-access']
+    branches: ['integration/8.4.3.2-auth']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,12 +16,30 @@ jobs:
           persist-credentials: false
       - name: Verify release HTML
         run: |
-          echo '64de2c6f9da2cf11d8054219ce32228198627f46948dd7db2a07883215fe0516  index.html' | sha256sum --check
+          echo '0f017208a705cbaf5bb1739474f65ba8fed8d9ed19ce7f28cae5220192f28003  index.html' | sha256sum --check
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - run: npm install --no-save --package-lock=false @playwright/test@1.51.1
       - run: npx playwright install --with-deps chromium
+      - name: Start disposable Auth, database and private test mailbox
+        run: |
+          docker network create auth-qa
+          docker run -d --name db --network auth-qa -e POSTGRES_PASSWORD=temporary -e POSTGRES_DB=qa postgres:16-alpine
+          docker run -d --name inbox --network auth-qa -p 127.0.0.1:8025:8025 axllent/mailpit:v1.22.3
+          until docker exec db pg_isready -U postgres; do sleep 1; done
+          docker exec db psql -U postgres -d qa -c 'create schema auth;'
+          docker run -d --name auth --network auth-qa -p 127.0.0.1:9999:9999 \
+            -e API_EXTERNAL_URL=http://127.0.0.1:9999 -e GOTRUE_SITE_URL=http://127.0.0.1:8000/index.html \
+            -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e GOTRUE_DB_DRIVER=postgres \
+            -e GOTRUE_DB_DATABASE_URL=postgres://postgres:temporary@db:5432/qa?sslmode=disable \
+            -e GOTRUE_JWT_SECRET="$(openssl rand -hex 32)" -e GOTRUE_JWT_AUD=authenticated \
+            -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=false \
+            -e GOTRUE_SMTP_HOST=inbox -e GOTRUE_SMTP_PORT=1025 -e GOTRUE_SMTP_ADMIN_EMAIL=noreply@example.com \
+            -e GOTRUE_MAILER_URLPATHS_CONFIRMATION=/verify supabase/gotrue:v2.170.0
+          for i in {1..30}; do curl -fsS http://127.0.0.1:9999/health && exit 0; sleep 1; done
+          docker logs auth 2>&1 | tail -10 | sed -E 's#postgres://[^ ]+#redacted#g'
+          exit 1
       - run: |
           python3 -m http.server 8000 --bind 127.0.0.1 > /tmp/umbralsc-server.log 2>&1 &
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:8000/index.html && break; sleep 1; done
@@ -29,7 +47,13 @@ jobs:
           npx playwright test qa --reporter=list,html
         env:
           PLAYWRIGHT_HTML_OPEN: never
+          LOCAL_AUTH: '1'
           CHECK_LITSORA: '1'
+      - name: Remove disposable accounts and mailbox
+        if: always()
+        run: |
+          docker rm -fv auth inbox db
+          docker network rm auth-qa
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -53,7 +77,7 @@ jobs:
           persist-credentials: false
       - name: Verify release HTML
         run: |
-          echo '64de2c6f9da2cf11d8054219ce32228198627f46948dd7db2a07883215fe0516  index.html' | sha256sum --check
+          echo '0f017208a705cbaf5bb1739474f65ba8fed8d9ed19ce7f28cae5220192f28003  index.html' | sha256sum --check
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
