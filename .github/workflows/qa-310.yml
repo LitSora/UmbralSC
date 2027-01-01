@@ -1,7 +1,7 @@
 name: UmbralSC 3.10 isolated QA
 on:
   push:
-    branches: ['qa/8.4.0-umbral-3.10']
+    branches: ['release/8.4.0-3.10']
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,11 +11,13 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
-      - name: Verify and prepare 3.10 in the disposable runner
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release HTML
         run: |
-          git apply --check qa/umbral-3.10.patch
           git apply qa/umbral-3.10.patch
-          echo '1bb2c6f4359411111742dd86934048d6afce2a95760bb702e4760c50ed249aea  index.html' | sha256sum --check
+          echo '4fcdc9f89d6cdd4eef995c4c3726f78b7125da03a4b55d09ca0a446a3d0fbe9b  index.html' | sha256sum --check
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -35,16 +37,24 @@ jobs:
           path: playwright-report/
           retention-days: 1
           if-no-files-found: ignore
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: visual
+          path: visual/
+          retention-days: 1
   audit:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - name: Verify and prepare 3.10 in the disposable runner
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify release HTML
         run: |
-          git apply --check qa/umbral-3.10.patch
           git apply qa/umbral-3.10.patch
-          echo '1bb2c6f4359411111742dd86934048d6afce2a95760bb702e4760c50ed249aea  index.html' | sha256sum --check
+          echo '4fcdc9f89d6cdd4eef995c4c3726f78b7125da03a4b55d09ca0a446a3d0fbe9b  index.html' | sha256sum --check
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -65,3 +75,18 @@ jobs:
           path: qa-reports/
           retention-days: 1
           if-no-files-found: warn
+  consolidate:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release/8.4.0-3.10' && github.event.before == '85325fbb9be302645aad1f20c6f4e5c89f4e779b'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          git apply --index qa/umbral-3.10.patch
+          echo '4fcdc9f89d6cdd4eef995c4c3726f78b7125da03a4b55d09ca0a446a3d0fbe9b  index.html' | sha256sum --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Consolidate standalone Umbral 3.10 with six lint corrections' -- index.html
+          git push origin HEAD:refs/heads/release/8.4.0-3.10
