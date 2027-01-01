@@ -1,7 +1,7 @@
-name: UmbralSC 8.4.3.4 Recovery QA
+name: UmbralSC 8.4.3.5 Auth audit QA
 on:
   push:
-    branches: ['integration/8.4.3.4-recovery']
+    branches: ['integration/8.4.3.5-auth-audit']
   workflow_dispatch:
 permissions:
   contents: read

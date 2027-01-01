@@ -1,0 +1,9 @@
+# Auditoría de autenticación de UmbralSC · 8.4.3.5
+
+Alcance de la revisión: HTML autónomo de integración, credenciales en memoria, rutas de retorno, comportamiento de invitado y regresión en Chromium. No se realiza un despliegue.
+
+- El código del cliente contiene la URL y una clave publicable. Las peticiones de Auth omiten cookies y Referer, rechazan redirects automáticos y gestionan el acceso mediante la identidad devuelta por Auth. La interfaz no otorga permisos de organización.
+- El verificador PKCE es temporal por pestaña. La vuelta debe usar la misma pestaña y un origen autorizado. No compartir direcciones que incluyan códigos. La prueba de recuperación usa un buzón de captura local independiente del correo alojado.
+- Los datos de invitado permanecen disponibles para otras personas con acceso al mismo perfil del navegador. La sesión se mantiene en memoria, no se reanuda al recargar y el cierre remoto depende de la red. Una pestaña suspendida podría no recibir el aviso de cierre. No confiar solo en la interfaz para proteger operaciones.
+- El workflow usa permisos de lectura, una base temporal, Auth y Mailpit locales. Se comprueba rotación y revocación del token de renovación, rechazo antes de confirmar, cambio de contraseña, enlace de un solo uso, acceso sin cuenta, pérdida de red, identidad distinta y ausencia de escrituras de sesión persistentes.
+- Antes de desplegar verificar en el panel las URLs permitidas, SMTP, plantillas y límites de correo. Ejecutar el ciclo real con un destinatario autorizado en HTTPS. No utilizar credenciales reales en CI. Mantener el despliegue pendiente hasta entonces.
