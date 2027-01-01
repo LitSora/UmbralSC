@@ -1,0 +1,20 @@
+name: Prepare access preview
+on:
+  push:
+    branches: ['design/8.4.3.1-access']
+permissions:
+  contents: write
+jobs:
+  assemble:
+    if: github.event.before == '53c60f0edaa1a5e571ec6c1a6fad4296723d1f6b'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - run: |
+          git apply --index qa/access.patch
+          echo '64de2c6f9da2cf11d8054219ce32228198627f46948dd7db2a07883215fe0516  index.html' | sha256sum --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Add guest-first access preview without credential collection' -- index.html
+          git push origin HEAD:refs/heads/design/8.4.3.1-access
