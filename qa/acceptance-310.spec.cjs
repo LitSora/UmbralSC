@@ -27,7 +27,7 @@ test('restore full 3.9 data then round-trip collective history',async ({page})=>
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',d=>d.accept());
-  const old=execFileSync('git',['show','HEAD:index.html'],{maxBuffer:25000000});
+  const old=execFileSync('git',['show','28d158db75c8b7760054646821d740c067d78a45:index.html'],{maxBuffer:25000000});
   await page.route('**/legacy.html',r=>r.fulfill({contentType:'text/html',body:old}));
   await page.goto('http://127.0.0.1:8000/legacy.html');
   await expect(page).toHaveTitle(/3\.9/);
