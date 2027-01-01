@@ -1,7 +1,7 @@
-name: UmbralSC 8.4.3.3 Session QA
+name: UmbralSC 8.4.3.4 Recovery QA
 on:
   push:
-    branches: ['integration/8.4.3.3-sessions']
+    branches: ['integration/8.4.3.4-recovery']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - name: Verify release HTML
         run: |
-          echo '72524985829de3b4aabaf24b3c2c25d4c8fe067424a85a0586744f0c797762a6  index.html' | sha256sum --check
+          echo 'cebdd7302b453020996b66b893797d546da2b046f5c1fdc18094b8fb876ecbce  index.html' | sha256sum --check
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -36,7 +36,7 @@ jobs:
             -e GOTRUE_JWT_SECRET="$(openssl rand -hex 32)" -e GOTRUE_JWT_AUD=authenticated \
             -e GOTRUE_EXTERNAL_EMAIL_ENABLED=true -e GOTRUE_MAILER_AUTOCONFIRM=false \
             -e GOTRUE_SMTP_HOST=inbox -e GOTRUE_SMTP_PORT=1025 -e GOTRUE_SMTP_ADMIN_EMAIL=noreply@example.com \
-            -e GOTRUE_MAILER_URLPATHS_CONFIRMATION=/verify supabase/gotrue:v2.170.0
+            -e GOTRUE_SMTP_MAX_FREQUENCY=1s -e GOTRUE_MAILER_URLPATHS_RECOVERY=/verify -e GOTRUE_MAILER_URLPATHS_CONFIRMATION=/verify supabase/gotrue:v2.170.0
           for i in {1..30}; do curl -fsS http://127.0.0.1:9999/health && exit 0; sleep 1; done
           docker logs auth 2>&1 | tail -10 | sed -E 's#postgres://[^ ]+#redacted#g'
           exit 1
@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
       - name: Verify release HTML
         run: |
-          echo '72524985829de3b4aabaf24b3c2c25d4c8fe067424a85a0586744f0c797762a6  index.html' | sha256sum --check
+          echo 'cebdd7302b453020996b66b893797d546da2b046f5c1fdc18094b8fb876ecbce  index.html' | sha256sum --check
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
