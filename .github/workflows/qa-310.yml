@@ -1,7 +1,7 @@
-name: UmbralSC 8.4.2 connection QA
+name: UmbralSC 8.4.3.1 access QA
 on:
   push:
-    branches: ['integration/8.4.2-supabase']
+    branches: ['design/8.4.3.1-access']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - name: Verify release HTML
         run: |
-          echo '52fccc15ebbd4616204b113ab99e7dbde038b65d7f97a1125a713a9b7977abf2  index.html' | sha256sum --check
+          echo '64de2c6f9da2cf11d8054219ce32228198627f46948dd7db2a07883215fe0516  index.html' | sha256sum --check
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -53,7 +53,7 @@ jobs:
           persist-credentials: false
       - name: Verify release HTML
         run: |
-          echo '52fccc15ebbd4616204b113ab99e7dbde038b65d7f97a1125a713a9b7977abf2  index.html' | sha256sum --check
+          echo '64de2c6f9da2cf11d8054219ce32228198627f46948dd7db2a07883215fe0516  index.html' | sha256sum --check
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
