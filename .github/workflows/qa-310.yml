@@ -28,7 +28,7 @@ jobs:
           docker run -d --name db --network auth-qa -e POSTGRES_PASSWORD=temporary -e POSTGRES_DB=qa postgres:16-alpine
           docker run -d --name inbox --network auth-qa -p 127.0.0.1:8025:8025 axllent/mailpit:v1.22.3
           until docker exec db pg_isready -U postgres; do sleep 1; done
-          docker exec db psql -U postgres -d qa -c 'create schema auth;'
+          docker exec db psql -U postgres -d qa -c 'create schema auth; alter role postgres in database qa set search_path to auth,public;'
           docker run -d --name auth --network auth-qa -p 127.0.0.1:9999:9999 \
             -e API_EXTERNAL_URL=http://127.0.0.1:9999 -e GOTRUE_SITE_URL=http://127.0.0.1:8000/index.html \
             -e GOTRUE_API_HOST=0.0.0.0 -e GOTRUE_API_PORT=9999 -e GOTRUE_DB_DRIVER=postgres \

@@ -55,7 +55,10 @@ test('live public Supabase settings',async({page})=>{
   const initial=await snapshot(page);
   const response=page.waitForResponse(endpoint,{timeout:10000});
   await page.click('#backend-check');
-  expect((await response).status()).toBe(200);
+  const result=await response;
+  expect(result.status()).toBe(200);
+  const settings=await result.json();
+  console.log('Hosted email active:',settings.external?.email===true,'confirmation required:',settings.mailer_autoconfirm===false,'signup enabled:',settings.disable_signup===false);
   await expect(page.locator('#backend-status')).toContainText('Backend responde');
   expect(await snapshot(page)).toBe(initial);
 });
