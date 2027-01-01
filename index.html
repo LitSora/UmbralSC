@@ -786,6 +786,11 @@ dialog.help-dialog::backdrop{background:#100d18b8}
    <div class="ops-card"><h3>Favoritos <span id="favorite-count" class="count"></span></h3><p class="small">Pulsa la estrella junto a un capítulo o apartado para guardarlo.</p><div id="favorite-list"></div></div>
   </div>
   <div class="ops-grid ops-spaced"><div class="ops-card"><h3>Datos de tu navegador</h3><p class="small" id="store-status">Favoritos, listas y registros se guardan en este navegador. Exporta una copia antes de cambiar de archivo o dispositivo.</p><div class="ops-actions"><button type="button" class="secondary-btn" id="export-data">Exportar copia JSON</button><button type="button" class="secondary-btn" id="import-data">Importar copia</button><input aria-label="Importar copia JSON" id="import-file" type="file" accept=".json,application/json" hidden><button type="button" class="secondary-btn" id="export-previous" disabled>Exportar datos anteriores a la importación</button></div><p id="recovery-status" class="small" role="status"></p></div></div>
+  <div class="ops-card ops-spaced"><h3>Conexión con LitSora</h3>
+   <p class="small">La guía funciona en modo local. Al pulsar el botón se consulta la disponibilidad del servicio de autenticación de Supabase. No se inicia sesión ni se envían tus registros.</p>
+   <div class="ops-actions"><button type="button" class="secondary-btn" id="backend-check">Comprobar conexión</button></div>
+   <p class="small" role="status" id="backend-status">Conexión sin comprobar.</p>
+  </div>
  </div>
  <div class="ops-panel" id="herramientas-flota">
   <div class="panel-top"><div><h3>Comparador de naves y vehículos</h3><p class="small">42 entradas del <a href="#a01">catálogo de la guía</a> (referencia 29/12/2026). Los precios son aUEC y no se consultan en directo. Capacidad nominal según la enciclopedia. Los importes pueden variar por terminal y versión. El mineral se muestra por separado al comparar. El símbolo — indica un dato sin confirmar o no aplicable.</p></div><span class="tag" id="fleet-count">42 entradas</span></div>
@@ -10451,6 +10456,44 @@ const normalize=s=>String(s??'').replace(/[’‘]/g,"'").replace(/\barea\s+18\b
 const textOf=n=>n.textContent.replace(/\s*#\s*$/,'').replace(/\s+/g,' ').trim();
 const dateNow=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const uuid=()=>globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+// Supabase Auth REST client. No session, storage access or background request.
+function createAvailabilityClient(origin,publicKey){
+ const endpoint=origin+'/auth/v1/settings';
+ async function check(){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),8000);
+  try{
+   const response=await fetch(endpoint,{
+    method:'GET',headers:{apikey:publicKey,Accept:'application/json'},
+    signal:controller.signal,credentials:'omit',cache:'no-store',
+    redirect:'error',referrerPolicy:'no-referrer'
+   });
+   if(!response.ok)return response.status===429?'limited':'unavailable';
+   const settings=await response.json();
+   return settings && typeof settings.disable_signup==='boolean' && settings.external && typeof settings.external==='object' && !Array.isArray(settings.external)?'ready':'invalid';
+  }catch(error){return error.name==='AbortError'?'timeout':'unavailable'}
+  finally{clearTimeout(timer)}
+ }
+ return Object.freeze({check});
+}
+const availability=createAvailabilityClient('https://yobxvnbwtosfuocbhkju.supabase.co','sb_publishable_sMa3sw23r-4YPu4OFMKcOw_F5kXT-5W');
+const probeButton=$('backend-check'),probeText=$('backend-status');
+probeButton.addEventListener('click',async()=>{
+ if(probeButton.disabled)return;
+ probeButton.disabled=true;
+ probeText.textContent='Comprobando conexión…';
+ try{
+  const result=await availability.check();
+  const messages={
+   ready:'LitSora Backend responde. Sigues en modo local.',
+   limited:'Se ha alcanzado el límite de consultas. Prueba más tarde.',
+   invalid:'La respuesta no se ha podido validar. Sigues en modo local.',
+   timeout:'La comprobación ha tardado demasiado. Sigues en modo local.',
+   unavailable:'No se ha podido confirmar la conexión. Sigues en modo local.'
+  };
+  probeText.textContent=messages[result];
+ }finally{probeButton.disabled=false}
+});
 // Synchronous device adapter. Keep the v1 envelope private and offline.
 function createDeviceStore(open){
  const key='velasatar-workspace-v1',legacy='umbral-stars-v2';
