@@ -10452,7 +10452,7 @@ Bindeos: F1, F2, F, I, navegación y operaciones de carga/combate contextual <a 
 <label for="ac-email">Correo electrónico</label><input id="ac-email" class="ac-field" type="email" autocomplete="username" maxlength="254" required>
 <label for="ac-password">Contraseña</label><input id="ac-password" class="ac-field" type="password" autocomplete="current-password" required>
 <button class="ac-submit" id="ac-submit" type="submit">Iniciar sesión</button></form>
-<p id="ac-hint" role="status"></p><button id="ac-logout" type="button" class="secondary-btn" hidden>Cerrar sesión</button>
+<p id="ac-hint" role="status"></p><button id="ac-renew" type="button" class="secondary-btn" hidden>Renovar sesión</button><button id="ac-logout" type="button" class="secondary-btn" hidden>Cerrar sesión</button>
 <div class="ac-guest"><button type="button" id="access-guest">Continuar como invitado</button><p>Tus datos se quedan en este navegador. No se vinculan a tu cuenta.</p></div>
 </div></dialog>
 <dialog id="help-dialog" aria-labelledby="help-dialog-title" aria-describedby="help-dialog-description" aria-modal="true" class="help-dialog">
@@ -10502,7 +10502,11 @@ function initAccount(origin,key){
  const choices=panel.querySelectorAll('[data-access]'), pendingKey='umbral-confirm-v1';
  const isWeb=location.protocol==='https:'||['127.0.0.1','localhost'].includes(location.hostname);
  const callback=location.origin+location.pathname;
- let mode='login',session=null,active=null,expiry;
+ let mode='login',session=null,active=null,expiry,renewTimer,renewal=null,channel=null;
+ const renewButton=$('ac-renew');
+ const expired='Tu sesión ha caducado. Vuelve a iniciar sesión.';
+ const lost='No se pudo renovar la sesión. Puedes seguir como invitado.';
+ try{if(isWeb&&window.BroadcastChannel)channel=new BroadcastChannel('umbral-auth-signout-v1')}catch{}
  const limited='Demasiados intentos. Espera antes de volver a probar.';
  const rejected='No se pudo acceder. Comprueba el correo, la contraseña y la verificación de tu dirección.';
  function render(next,message=''){
@@ -10510,12 +10514,12 @@ function initAccount(origin,key){
   const signed=!!session,signup=mode==='signup';
   form.hidden=signed||!isWeb;
   $('ac-modes').hidden=form.hidden;
-  $('ac-logout').hidden=!signed;
+  $('ac-logout').hidden=!signed;renewButton.hidden=!signed;
   $('access-guest').textContent=signed?'Volver a la guía':'Continuar como invitado';
   $('ac-label').textContent=signed?'UMBRAL · SESIÓN ACTIVA':'UMBRAL · INVITADO';
   trigger.querySelector('span').textContent=signed?'Mi cuenta':'Invitado';
   trigger.setAttribute('aria-label',trigger.title=signed?'Mi cuenta':'Cuenta de Umbral · Invitado');
-  $('access-info').textContent=signed?'Sesión iniciada. Tus datos locales siguen sin sincronizar.':!isWeb?'Abre la guía mediante HTTPS para acceder a tu cuenta. Puedes seguir como invitado.':signup?'Usa al menos 10 caracteres. Confirma tu correo para acceder. Unirte a Velasatar es opcional.':'La sesión se mantiene en esta página hasta que recargues, salgas o caduque.';
+  $('access-info').textContent=signed?'Sesión en memoria. Al recargar vuelves a invitado. Cerrar sesión también desconecta las pestañas abiertas de esta guía.':!isWeb?'Abre la guía mediante HTTPS para acceder a tu cuenta. Puedes seguir como invitado.':signup?'Usa al menos 10 caracteres. Confirma tu correo para acceder. Unirte a Velasatar es opcional.':'La sesión se mantiene en esta página hasta que recargues, salgas o caduque.';
   for(const b of choices)b.setAttribute('aria-pressed',String(b.dataset.access===mode));
   password.value='';password.autocomplete=signup?'new-password':'current-password';password.minLength=signup?10:1;
   submit.textContent=signup?'Crear cuenta':'Iniciar sesión';
@@ -10533,7 +10537,7 @@ function initAccount(origin,key){
   return response.status===204?null:response.json();
  }
  function clearSession(message){
-  clearTimeout(expiry);session=null;form.reset();render('login',message);
+  clearTimeout(expiry);clearTimeout(renewTimer);renewal?.abort();renewal=null;renewButton.disabled=false;session=null;form.reset();render('login',message);
  }
  async function run(action){
   if(active||!isWeb)return;
@@ -10545,14 +10549,44 @@ function initAccount(origin,key){
    if(active===controller)notice.textContent=e.status===429?limited:e.status===400||e.status===401||e.status===403||e.status===422?rejected:'No se pudo completar la solicitud. Comprueba la conexión e inténtalo de nuevo.';
   }finally{clearTimeout(timeout);if(active===controller){active=null;busy(false)}}
  }
- async function accept(data,signal){
-  if(!data?.access_token||!Number.isFinite(data.expires_in))throw Error('Invalid response');
+ async function accept(data,signal,previous=null){
+  if(typeof data?.access_token!=='string'||!data.access_token||typeof data.refresh_token!=='string'||!data.refresh_token||!Number.isFinite(data.expires_in)||data.expires_in<=0)throw Error('Invalid response');
+  const end=Math.min(Date.now()+data.expires_in*1000,Number.isFinite(data.expires_at)?data.expires_at*1000:Infinity);
   const user=await request('user',null,signal,data.access_token);
-  if(signal.aborted||!user?.email_confirmed_at||!user.id||user.id!==data.user?.id)throw Error('Unconfirmed');
-  session={token:data.access_token};
-  expiry=setTimeout(()=>clearSession('Tu sesión ha caducado.'),data.expires_in*1000);
-  form.reset();render('login','Correo verificado. Has accedido a Umbral.');
+  const remaining=end-Date.now();
+  if(signal.aborted||session!==previous||!user?.email_confirmed_at||!user.id||user.id!==data.user?.id||(previous&&user.id!==previous.id)||remaining<=0)throw Error('Unconfirmed');
+  clearTimeout(expiry);clearTimeout(renewTimer);
+  const current={id:user.id,token:data.access_token,refresh:data.refresh_token,end};
+  session=current;
+  expiry=setTimeout(()=>{if(session===current)clearSession(expired)},remaining);
+  if(remaining>5000)renewTimer=setTimeout(()=>{if(session===current)renew()},remaining-Math.min(60000,remaining/4));
+  form.reset();render('login',previous?'Sesión renovada.':'Correo verificado. Has accedido a Umbral.');
  }
+ async function renew(){
+  const prior=session;
+  if(!prior||renewal||active)return;
+  if(Date.now()>=prior.end){clearSession(expired);return}
+  const controller=new AbortController();renewal=controller;renewButton.disabled=true;
+  const timer=setTimeout(()=>controller.abort(),12000);
+  notice.textContent='Renovando sesión…';
+  try{
+   const data=await request('token?grant_type=refresh_token',{refresh_token:prior.refresh},controller.signal);
+   if(prior!==session||controller.signal.aborted||Date.now()>=prior.end)throw Error('Stale');
+   await accept(data,controller.signal,prior);
+  }catch{if(session===prior)clearSession(lost)}
+  finally{clearTimeout(timer);if(renewal===controller){renewal=null;renewButton.disabled=false}}
+ }
+ renewButton.onclick=renew;
+ function checkExpiry(){
+  if(!session)return;
+  if(Date.now()>=session.end)clearSession(expired);
+  else if(session.end-Date.now()<60000)renew();
+ }
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkExpiry()});
+ window.addEventListener('pageshow',checkExpiry);
+ window.addEventListener('pagehide',()=>{
+  active?.abort();active=null;busy(false);clearSession('');
+ });
  function encode(bytes){
   return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'');
  }
@@ -10577,15 +10611,22 @@ function initAccount(origin,key){
    }else await accept(await request('token?grant_type=password',credentials,signal),signal);
   });
  };
- $('ac-logout').onclick=()=>{
+ async function signOut(announce){
   const token=session?.token;
-  clearSession('');
-  if(token)run(async signal=>{
-   try{await request('logout?scope=local',{},signal,token);if(!signal.aborted)notice.textContent='Sesión cerrada.'}
-   catch{if(!signal.aborted)notice.textContent='Has salido en este dispositivo. No se pudo confirmar el cierre remoto.'}
-  });
- };
- trigger.onclick=()=>{render('login');panel.showModal();panel.scrollTop=0};
+  active?.abort();active=null;busy(false);
+  clearSession('');try{sessionStorage.removeItem(pendingKey)}catch{}
+  if(announce)channel?.postMessage('logout');
+  if(!token)return;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),10000);
+  let result='Sesión cerrada.';
+  try{await request('logout?scope=local',{},controller.signal,token)}
+  catch{result='Has salido en este dispositivo. No se pudo confirmar el cierre remoto.'}
+  finally{clearTimeout(timer)}
+  if(!session&&!active&&panel.open)notice.textContent=result;
+ }
+ $('ac-logout').onclick=()=>signOut(true);
+ if(channel)channel.onmessage=e=>{if(e.data==='logout')signOut(false)};
+ trigger.onclick=()=>{checkExpiry();render('login');panel.showModal();panel.scrollTop=0};
  for(const b of choices)b.onclick=()=>render(b.dataset.access);
  $('access-guest').onclick=$('access-close').onclick=()=>panel.close();
  panel.addEventListener('keydown',e=>e.stopPropagation());
