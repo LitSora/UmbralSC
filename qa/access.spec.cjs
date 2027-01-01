@@ -67,6 +67,7 @@ test('Supabase Auth isolated email lifecycle',async({page})=>{
  test.setTimeout(60000);
  const errors=[];
  page.on('pageerror',()=>errors.push(1));
+ let latest;
  const html=require('node:fs').readFileSync('index.html','utf8').replaceAll(new URL(auth).origin,'http://127.0.0.1:8000');
  await page.route(url+'*',route=>route.fulfill({contentType:'text/html',body:html}));
  await page.route('http://127.0.0.1:8000/auth/v1/**',async route=>{
@@ -76,6 +77,7 @@ test('Supabase Auth isolated email lifecycle',async({page})=>{
    if(req.headers().authorization)headers.Authorization=req.headers().authorization;
    const res=await fetch(target,{method:req.method(),headers,body:req.postData()||undefined,redirect:'error'});
    console.log(u.pathname,res.status);
+   if(u.pathname.endsWith('/token')&&res.ok)latest=(await res.clone().json()).refresh_token;
    await route.fulfill({status:res.status,contentType:'application/json',body:await res.text()});
  });
  await page.goto(url);
@@ -99,8 +101,15 @@ test('Supabase Auth isolated email lifecycle',async({page})=>{
  expect(page.url()).toBe(url);
  await page.click('#ac-logout');await expect(page.locator('#ac-hint')).toContainText('Sesión cerrada');
  await enter(page);await expect(page.locator('#ac-logout')).toBeVisible();
+ const first=latest;
+ await page.click('#ac-renew');
+ await expect(page.locator('#ac-hint')).toContainText('renovada');
+ expect(Boolean(first&&latest&&first!==latest)).toBe(true);
  const clean=await page.evaluate(()=>JSON.stringify([{...localStorage},{...sessionStorage}]));
  expect(!/access_token|refresh_token|umbral-confirm-v1/.test(clean)&&!clean.includes(mail)&&!clean.includes(pw)).toBe(true);
  await page.click('#ac-logout');await expect(page.locator('#ac-hint')).toContainText('Sesión cerrada');
+ const revoked=await fetch('http://127.0.0.1:9999/token?grant_type=refresh_token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({refresh_token:latest})});
+ expect([400,401]).toContain(revoked.status);
+ console.log('Revocation check',revoked.status);
  expect(errors).toEqual([]);
 });
